@@ -39,12 +39,12 @@ const {
   withDangerousMod,
   withFinalizedMod,
   withXcodeProject,
-} = require('expo/config-plugins')
+} = require('@expo/config-plugins')
 
 /** The meta-data that marks an icon's alias; the module finds the icons by it. */
 const ICON_META_DATA = 'react-native-nitro-app-icon-changer.icon'
 
-/** @type {import('expo/config-plugins').ConfigPlugin<import('../lib').AppIconsPluginProps>} */
+/** @type {import('@expo/config-plugins').ConfigPlugin<import('../lib').AppIconsPluginProps>} */
 const withAppIcons = (config, props) => {
   const icons = (props && props.icons) || {}
   for (const [name, icon] of Object.entries(icons)) {

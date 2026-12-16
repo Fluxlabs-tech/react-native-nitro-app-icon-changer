@@ -65,6 +65,8 @@
     "node": ">=18"
   },
   "devDependencies": {
+    "@expo/config-plugins": "~58.0.13",
+    "@expo/image-utils": "^0.12.7",
     "nitrogen": "0.37.2",
     "react": "19.3.0",
     "react-native": "0.88.1",
