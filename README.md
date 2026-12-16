@@ -199,6 +199,14 @@ Launchers redraw when Android tells them about the change, which can take a
 second or two. Some launchers move the icon to a new place on the home screen
 when it changes.
 
+## Example app
+
+[`example/`](https://github.com/Fluxlabs-tech/react-native-nitro-app-icon-changer/tree/main/example)
+is an Expo app with two alternate icons, Night and Sunset. To run it, install
+the node modules at the root and in `example/`, then run `npx expo run:ios` or
+`npx expo run:android` in `example/`. CI builds it for Android and iOS on every
+pull request, and before every release.
+
 ## License
 
 MIT

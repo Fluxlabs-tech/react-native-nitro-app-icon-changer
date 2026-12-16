@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Icon Changer",
+    "slug": "app-icon-changer-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.fluxlabs.appiconchangerexample"
+    },
+    "android": {
+      "package": "com.fluxlabs.appiconchangerexample",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2F6BFF"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "@fluxlabs/react-native-nitro-app-icon-changer",
+        {
+          "icons": {
+            "Night": {
+              "ios": {
+                "light": "./assets/icons/night.png",
+                "dark": "./assets/icons/night-dark.png",
+                "tinted": "./assets/icons/night-tinted.png"
+              },
+              "android": {
+                "foregroundImage": "./assets/icons/night-foreground.png",
+                "backgroundColor": "#101828",
+                "monochromeImage": "./assets/icons/night-monochrome.png"
+              }
+            },
+            "Sunset": {
+              "ios": {
+                "light": "./assets/icons/sunset.png"
+              },
+              "android": {
+                "foregroundImage": "./assets/icons/sunset-foreground.png",
+                "backgroundColor": "#FF7A1A"
+              }
+            }
+          }
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}

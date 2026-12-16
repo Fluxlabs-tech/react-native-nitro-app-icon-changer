@@ -1,0 +1,83 @@
+name: iOS CI
+
+# Builds the example app for iOS, which runs the config plugin on the
+# example's two icons and compiles the library's Swift and C++ with the app.
+# Release calls this workflow too, on the commit it publishes.
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-compile:
+    name: Build the iOS example
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: '.nvmrc'
+        cache: 'npm'
+        cache-dependency-path: |
+          package-lock.json
+          example/package-lock.json
+
+    - name: Install node modules
+      run: npm ci
+
+    - name: Install example node modules
+      run: npm ci
+      working-directory: example
+
+    # example/ios isn't committed. Prebuild generates it and applies the
+    # library's config plugin.
+    - name: Generate the example's native project
+      run: npx expo prebuild --platform ios --no-install
+      working-directory: example
+
+    - name: Pod install
+      run: pod install
+      working-directory: example/ios
+
+    # Debug, for a device, without signing. A build for a device also bundles
+    # the JavaScript with Metro.
+    - name: Compile the example
+      working-directory: example/ios
+      run: |
+        xcodebuild -workspace IconChanger.xcworkspace \
+          -scheme IconChanger \
+          -configuration Debug \
+          -destination generic/platform=iOS \
+          -derivedDataPath build \
+          -quiet \
+          CODE_SIGN_IDENTITY="" \
+          CODE_SIGNING_REQUIRED=NO \
+          CODE_SIGN_ENTITLEMENTS="" \
+          CODE_SIGNING_ALLOWED=NO \
+          build
+
+    # The asset catalog compiler lists the alternate icons in the app's
+    # Info.plist, where UIApplication looks them up.
+    - name: Check the alternate icons
+      working-directory: example/ios
+      run: |
+        plist=build/Build/Products/Debug-iphoneos/IconChanger.app/Info.plist
+        for name in Night Sunset; do
+          if ! /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons:$name" "$plist" > /dev/null; then
+            echo "::error::$name isn't among the app's alternate icons."
+            exit 1
+          fi
+        done

@@ -1,0 +1,68 @@
+name: Android CI
+
+# Builds the example app for Android, which runs the config plugin on the
+# example's two icons and compiles the library's Kotlin and C++ with the app.
+# Release calls this workflow too, on the commit it publishes.
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  android-compile:
+    name: Build the Android example
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: '.nvmrc'
+        cache: 'npm'
+        cache-dependency-path: |
+          package-lock.json
+          example/package-lock.json
+
+    - name: Install node modules
+      run: npm ci
+
+    - name: Install example node modules
+      run: npm ci
+      working-directory: example
+
+    # example/android isn't committed. Prebuild generates it and applies the
+    # library's config plugin.
+    - name: Generate the example's native project
+      run: npx expo prebuild --platform android --no-install
+      working-directory: example
+
+    # The plugin adds a disabled alias of MainActivity for each icon.
+    - name: Check the icon aliases
+      working-directory: example
+      run: |
+        for name in Night Sunset; do
+          if ! grep -q "android:name=\".MainActivity$name\"" android/app/src/main/AndroidManifest.xml; then
+            echo "::error::The manifest has no .MainActivity$name alias."
+            exit 1
+          fi
+        done
+
+    - name: Compile the example
+      run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
+      working-directory: example/android

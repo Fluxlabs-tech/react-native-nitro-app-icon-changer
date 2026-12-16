@@ -98,9 +98,27 @@ jobs:
         path: '*.tgz'
         if-no-files-found: error
 
+  # Android CI and iOS CI, run again on this commit, so that nothing is published
+  # from a commit whose example app doesn't build.
+  android:
+    name: Android CI
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android_ci.yml
+
+  ios:
+    name: iOS CI
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios_ci.yml
+
   stage:
     name: Stage on npm
-    needs: [ check, build ]
+    needs: [ check, build, android, ios ]
     runs-on: ubuntu-latest
     environment:
       name: npm

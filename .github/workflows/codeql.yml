@@ -1,0 +1,118 @@
+name: CodeQL
+
+# Advanced setup: Kotlin and Swift have no build-free extraction, so the
+# java-kotlin job compiles the Android library as a module of the example app,
+# and the swift job builds the example app for iOS on macOS. JavaScript and
+# TypeScript, C/C++ and the GitHub Actions workflows are analyzed without a
+# build.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '30 2 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+            os: ubuntu-latest
+          - language: c-cpp
+            build-mode: none
+            os: ubuntu-latest
+          - language: actions
+            build-mode: none
+            os: ubuntu-latest
+          - language: java-kotlin
+            build-mode: manual
+            os: ubuntu-latest
+          - language: swift
+            build-mode: manual
+            os: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - if: matrix.build-mode == 'manual'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - if: matrix.language == 'java-kotlin'
+        name: Build the Android library (Kotlin)
+        run: |
+          npm ci
+          npm ci --prefix example
+          (cd example && npx expo prebuild --platform android --no-install)
+          # CodeQL traces the Kotlin compiler, so compile in-process (no
+          # Kotlin or Gradle daemon) and without the build cache.
+          cd example/android
+          ./gradlew --no-daemon --no-build-cache \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -PreactNativeArchitectures=arm64-v8a \
+            :fluxlabs_react-native-nitro-app-icon-changer:compileDebugKotlin
+
+      - if: matrix.language == 'swift'
+        name: Build the iOS library (Swift)
+        run: |
+          npm ci
+          npm ci --prefix example
+          (cd example && npx expo prebuild --platform ios --no-install)
+          cd example/ios
+          pod install
+          # CodeQL traces the Swift compiler through this build of the example
+          # app, which compiles the library: Debug, for a device, unsigned.
+          # The JavaScript bundle, the index and explicit modules aren't needed
+          # for the analysis.
+          xcodebuild -workspace IconChanger.xcworkspace \
+            -scheme IconChanger \
+            -configuration Debug \
+            -destination generic/platform=iOS \
+            -quiet \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS="" \
+            CODE_SIGNING_ALLOWED=NO \
+            SKIP_BUNDLING=1 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
+            build
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
