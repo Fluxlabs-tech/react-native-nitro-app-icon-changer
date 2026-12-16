@@ -1,0 +1,46 @@
+name: CI
+
+# Builds the package on every pull request and checks that the Nitrogen
+# bindings committed in nitrogen/ are the ones the specs in src/ generate.
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: '.nvmrc'
+        cache: 'npm'
+
+    - name: Install node modules
+      run: npm ci
+
+    # tsc typechecks and builds lib/, and nitrogen regenerates nitrogen/.
+    - name: Build
+      run: npm run build
+
+    # lib/ is ignored by git, so the build only changes the tree when the
+    # committed bindings are stale: a spec in src/ changed without them.
+    - name: Check the build left the tree clean
+      run: |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "::error::The build changed committed files. Run 'npm run build' and commit nitrogen/."
+          git status --short
+          git diff
+          exit 1
+        fi
+
+    # The config plugin is plain JavaScript: check that it parses.
+    - name: Check the config plugin
+      run: node --check plugin/withAppIcons.js

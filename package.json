@@ -1,0 +1,83 @@
+{
+  "name": "@fluxlabs/react-native-nitro-app-icon-changer",
+  "version": "0.1.0",
+  "description": "Change a React Native app's launcher icon at runtime on iOS and Android, with an Expo config plugin that builds the icons. A Nitro module.",
+  "main": "lib/index",
+  "module": "lib/index",
+  "types": "lib/index.d.ts",
+  "react-native": "src/index",
+  "source": "src/index",
+  "files": [
+    "src",
+    "react-native.config.js",
+    "lib",
+    "nitrogen",
+    "android/build.gradle",
+    "android/gradle.properties",
+    "android/fix-prefab.gradle",
+    "android/CMakeLists.txt",
+    "android/consumer-rules.pro",
+    "android/src",
+    "ios",
+    "NitroAppIconChanger.podspec",
+    "app.plugin.js",
+    "plugin",
+    "nitro.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "typescript": "tsc",
+    "specs": "tsc --noEmit false && nitrogen --logLevel=\"debug\"",
+    "build": "rm -rf lib tsconfig.tsbuildinfo && tsc && nitrogen",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "react-native",
+    "react-native-nitro-modules",
+    "nitro-module",
+    "nitro-modules",
+    "new-architecture",
+    "expo",
+    "expo-plugin",
+    "app-icon",
+    "alternate-app-icons",
+    "alternate-icons",
+    "dynamic-app-icon",
+    "change-icon",
+    "launcher-icon",
+    "activity-alias",
+    "android",
+    "ios"
+  ],
+  "license": "MIT",
+  "author": "fluxlabs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fluxlabs-tech/react-native-nitro-app-icon-changer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Fluxlabs-tech/react-native-nitro-app-icon-changer/issues"
+  },
+  "homepage": "https://github.com/Fluxlabs-tech/react-native-nitro-app-icon-changer#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "nitrogen": "0.37.2",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-nitro-modules": "0.37.2",
+    "typescript": "^5.8.3"
+  },
+  "peerDependencies": {
+    "react-native": ">=0.75.0 <1000.0.0",
+    "react-native-nitro-modules": ">=0.37.0"
+  },
+  "overrides": {
+    "xcode": {
+      "uuid": "^11.1.1"
+    }
+  }
+}
