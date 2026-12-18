@@ -1,6 +1,6 @@
 {
   "name": "@fluxlabs/react-native-nitro-app-icon-changer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Change a React Native app's launcher icon at runtime on iOS and Android, with an Expo config plugin that builds the icons. A Nitro module.",
   "main": "lib/index",
   "module": "lib/index",
@@ -9,7 +9,6 @@
   "source": "src/index",
   "files": [
     "src",
-    "react-native.config.js",
     "lib",
     "nitrogen",
     "android/build.gradle",
@@ -20,17 +19,16 @@
     "android/src",
     "ios",
     "NitroAppIconChanger.podspec",
-    "app.plugin.js",
-    "plugin",
+    "app.plugin.ts",
     "nitro.json",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugin.json",
     "typescript": "tsc",
     "specs": "tsc --noEmit false && nitrogen --logLevel=\"debug\"",
-    "build": "rm -rf lib tsconfig.tsbuildinfo && tsc && nitrogen",
+    "build": "rm -rf lib tsconfig.tsbuildinfo && tsc && tsc -p tsconfig.plugin.json && nitrogen",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
@@ -67,6 +65,7 @@
   "devDependencies": {
     "@expo/config-plugins": "~58.0.13",
     "@expo/image-utils": "^0.12.7",
+    "@types/node": "^22.20.8",
     "nitrogen": "0.37.2",
     "react": "19.3.0",
     "react-native": "0.88.1",

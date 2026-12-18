@@ -26,7 +26,8 @@ jobs:
     - name: Install node modules
       run: npm ci
 
-    # tsc typechecks and builds lib/, and nitrogen regenerates nitrogen/.
+    # tsc typechecks the library and the config plugin (app.plugin.ts) and
+    # builds lib/, and nitrogen regenerates nitrogen/.
     - name: Build
       run: npm run build
 
@@ -41,6 +42,18 @@ jobs:
           exit 1
         fi
 
-    # The config plugin is plain JavaScript: check that it parses.
-    - name: Check the config plugin
-      run: node --check plugin/withAppIcons.js
+    # Expo compiles app.plugin.ts when an app prebuilds, but a TypeScript file
+    # that it imported would go to Node, which won't run TypeScript from
+    # node_modules. The example app links this folder, which isn't in
+    # node_modules, so load the packed plugin from node_modules, as an app does.
+    - name: Check the config plugin loads from node_modules
+      run: |
+        npm pack --ignore-scripts
+        dir=node_modules/@fluxlabs/react-native-nitro-app-icon-changer
+        mkdir -p "$dir"
+        tar -xzf ./*.tgz -C "$dir" --strip-components=1
+        node -e "
+          const { resolveConfigPluginFunction } = require('@expo/config-plugins/build/utils/plugin-resolver')
+          const plugin = resolveConfigPluginFunction(process.cwd(), '@fluxlabs/react-native-nitro-app-icon-changer')
+          if (typeof plugin !== 'function') throw new Error('The config plugin did not load.')
+        "

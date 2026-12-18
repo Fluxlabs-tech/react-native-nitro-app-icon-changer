@@ -73,9 +73,10 @@ jobs:
     - name: Install node modules
       run: npm ci --ignore-scripts
 
-    # tsc typechecks and builds lib/, and nitrogen regenerates nitrogen/. npm
-    # pack doesn't run prepublishOnly, and publishing a tarball runs no
-    # scripts, so the build runs here.
+    # tsc typechecks the library and the config plugin (app.plugin.ts) and
+    # builds lib/, and nitrogen regenerates nitrogen/. npm pack doesn't run
+    # prepublishOnly, and publishing a tarball runs no scripts, so the build
+    # runs here.
     - name: Build
       run: npm run build
 

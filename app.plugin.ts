@@ -30,23 +30,33 @@
  * through app updates, so a build without the alias a phone uses would leave it no launcher
  * entry (the module's update receiver then turns MainActivity back on). Retire an icon by
  * giving its name other artwork.
+ *
+ * Expo compiles this file when an app prebuilds (Expo SDK 56 and later), so it isn't built
+ * here. Keep the plugin in this one file: Expo compiles only this file, and Node won't run
+ * a TypeScript file this one imports from node_modules. tsconfig.plugin.json checks it.
  */
-const fs = require('fs')
-const path = require('path')
-const {
+import fs from 'node:fs'
+import path from 'node:path'
+
+import {
   AndroidConfig,
   IOSConfig,
   withDangerousMod,
   withFinalizedMod,
   withXcodeProject,
-} = require('@expo/config-plugins')
+  type ConfigPlugin,
+} from '@expo/config-plugins'
+
+import type { AppIcon, AppIconsPluginProps } from './src'
+
+type IosIcon = NonNullable<AppIcon['ios']>
+type AndroidIcon = NonNullable<AppIcon['android']>
 
 /** The meta-data that marks an icon's alias; the module finds the icons by it. */
 const ICON_META_DATA = 'react-native-nitro-app-icon-changer.icon'
 
-/** @type {import('@expo/config-plugins').ConfigPlugin<import('../lib').AppIconsPluginProps>} */
-const withAppIcons = (config, props) => {
-  const icons = (props && props.icons) || {}
+const withAppIcons: ConfigPlugin<AppIconsPluginProps | void> = (config, props) => {
+  const icons: Record<string, AppIcon> = (props && props.icons) || {}
   for (const [name, icon] of Object.entries(icons)) {
     if (!/^[A-Z][A-Za-z0-9]*$/.test(name) || name === 'Default') {
       throw new Error(
@@ -58,17 +68,30 @@ const withAppIcons = (config, props) => {
       throw new Error(`react-native-nitro-app-icon-changer: the icon "${name}" has neither ios nor android.`)
     }
   }
-  const pick = (platform) =>
-    Object.fromEntries(Object.entries(icons).filter(([, icon]) => icon[platform]))
-  const ios = pick('ios')
-  const android = pick('android')
+  const ios = pick(icons, 'ios')
+  const android = pick(icons, 'android')
   if (Object.keys(ios).length > 0) config = withIosAppIcons(config, ios)
   if (Object.keys(android).length > 0) config = withAndroidAppIcons(config, android)
   return config
 }
 
+/** The icons that have the platform, each as its part for that platform. */
+function pick<P extends keyof AppIcon>(
+  icons: Record<string, AppIcon>,
+  platform: P
+): Record<string, NonNullable<AppIcon[P]>> {
+  const picked: Record<string, NonNullable<AppIcon[P]>> = {}
+  for (const [name, icon] of Object.entries(icons)) {
+    const part = icon[platform]
+    if (part) picked[name] = part
+  }
+  return picked
+}
+
+type ImageUtils = typeof import('@expo/image-utils')
+
 /** @expo/image-utils comes with expo, through @expo/prebuild-config. */
-function imageUtils() {
+function imageUtils(): ImageUtils {
   try {
     return require('@expo/image-utils')
   } catch {
@@ -82,21 +105,22 @@ function imageUtils() {
 
 // iOS
 
-const withIosAppIcons = (config, icons) => {
+const withIosAppIcons: ConfigPlugin<Record<string, IosIcon>> = (config, icons) => {
   config = withDangerousMod(config, [
     'ios',
     async (config) => {
       const { projectRoot } = config.modRequest
       const catalog = path.join(IOSConfig.Paths.getSourceRoot(projectRoot), 'Images.xcassets')
       for (const [name, icon] of Object.entries(icons)) {
-        await writeIconSetAsync(projectRoot, path.join(catalog, `${name}.appiconset`), name, icon.ios)
+        await writeIconSetAsync(projectRoot, path.join(catalog, `${name}.appiconset`), name, icon)
       }
       return config
     },
   ])
   return withXcodeProject(config, (config) => {
     const project = config.modResults
-    const [, target] = IOSConfig.Target.findNativeTargetByName(project, config.modRequest.projectName)
+    // Prebuild names the Xcode project for every iOS mod.
+    const [, target] = IOSConfig.Target.findNativeTargetByName(project, config.modRequest.projectName!)
     const configurations = IOSConfig.XcodeUtils.getBuildConfigurationsForListId(
       project,
       target.buildConfigurationList
@@ -108,13 +132,22 @@ const withIosAppIcons = (config, icons) => {
   })
 }
 
+/** An image in an appiconset's Contents.json. */
+type IconSetImage = {
+  filename: string
+  idiom: 'universal'
+  platform: 'ios'
+  size: '1024x1024'
+  appearances?: { appearance: 'luminosity'; value: 'dark' | 'tinted' }[]
+}
+
 /** The same files and Contents.json as Expo writes for AppIcon.appiconset. */
-async function writeIconSetAsync(projectRoot, dir, name, ios) {
+async function writeIconSetAsync(projectRoot: string, dir: string, name: string, ios: IosIcon) {
   const { generateImageAsync } = imageUtils()
   await fs.promises.rm(dir, { recursive: true, force: true })
   await fs.promises.mkdir(dir, { recursive: true })
-  const images = []
-  for (const appearance of ['light', 'dark', 'tinted']) {
+  const images: IconSetImage[] = []
+  for (const appearance of ['light', 'dark', 'tinted'] as const) {
     const src = ios[appearance]
     if (!src) continue
     const variant = appearance === 'light' ? '' : `-${appearance}`
@@ -159,16 +192,17 @@ const DENSITIES = {
 }
 
 /** `NewYear` → `ic_launcher_new_year`. */
-const androidIconName = (name) => `ic_launcher_${name.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase()}`
+const androidIconName = (name: string) =>
+  `ic_launcher_${name.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase()}`
 
-const withAndroidAppIcons = (config, icons) => {
+const withAndroidAppIcons: ConfigPlugin<Record<string, AndroidIcon>> = (config, icons) => {
   config = withDangerousMod(config, [
     'android',
     async (config) => {
       const { projectRoot, platformProjectRoot } = config.modRequest
       const res = path.join(platformProjectRoot, 'app/src/main/res')
       for (const [name, icon] of Object.entries(icons)) {
-        await writeAdaptiveIconAsync(projectRoot, res, androidIconName(name), icon.android)
+        await writeAdaptiveIconAsync(projectRoot, res, androidIconName(name), icon)
       }
       return config
     },
@@ -185,7 +219,12 @@ const withAndroidAppIcons = (config, icons) => {
   ])
 }
 
-function addAliases(manifest, names) {
+/** An icon's alias of MainActivity. Expo's type for an alias has no roundIcon. */
+type IconAlias = AndroidConfig.Manifest.ManifestActivityAlias & {
+  $: { 'android:roundIcon': string }
+}
+
+function addAliases(manifest: AndroidConfig.Manifest.AndroidManifest, names: string[]) {
   const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest)
   const mainActivity = AndroidConfig.Manifest.getMainActivityOrThrow(manifest)
   const main = mainActivity.$['android:name']
@@ -194,7 +233,7 @@ function addAliases(manifest, names) {
   if (!filters.some(isLauncher)) {
     throw new Error('react-native-nitro-app-icon-changer: MainActivity has no launcher intent filter to copy.')
   }
-  const aliases = names.map((name) => {
+  const aliases = names.map((name): IconAlias => {
     const icon = androidIconName(name)
     return {
       $: {
@@ -221,7 +260,7 @@ function addAliases(manifest, names) {
 }
 
 /** The layers and the adaptive-icon XML, as Expo writes the main icon's, under the icon's names. */
-async function writeAdaptiveIconAsync(projectRoot, res, base, android) {
+async function writeAdaptiveIconAsync(projectRoot: string, res: string, base: string, android: AndroidIcon) {
   const { generateImageAsync } = imageUtils()
   const { foregroundImage, backgroundImage, backgroundColor, monochromeImage } = android
   const layers = { foreground: foregroundImage, background: backgroundImage, monochrome: monochromeImage }
@@ -282,8 +321,8 @@ async function writeAdaptiveIconAsync(projectRoot, res, base, android) {
   await fs.promises.writeFile(path.join(anyDpi, `${base}_round.xml`), xml)
 }
 
-const isLauncher = (filter) =>
+const isLauncher = (filter: AndroidConfig.Manifest.ManifestIntentFilter) =>
   (filter.action || []).some((action) => action.$['android:name'] === 'android.intent.action.MAIN') &&
   (filter.category || []).some((category) => category.$['android:name'] === 'android.intent.category.LAUNCHER')
 
-module.exports = withAppIcons
+export default withAppIcons
