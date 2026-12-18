@@ -61,16 +61,29 @@ jobs:
       run: npx expo prebuild --platform android --no-install
       working-directory: example
 
-    # The plugin adds a disabled alias of MainActivity for each icon.
+    # The plugin renames the app's activity to .AppActivity, adds the launcher
+    # activity, and makes each icon, the default's .MainActivity included, an
+    # alias of the launcher activity.
     - name: Check the icon aliases
       working-directory: example
       run: |
-        for name in Night Sunset; do
-          if ! grep -q "android:name=\".MainActivity$name\"" android/app/src/main/AndroidManifest.xml; then
+        manifest=android/app/src/main/AndroidManifest.xml
+        for name in AppActivity com.margelo.nitro.appiconchanger.AppIconLauncherActivity; do
+          if ! grep -q "<activity android:name=\"\.\?$name\"" $manifest; then
+            echo "::error::The manifest has no $name activity."
+            exit 1
+          fi
+        done
+        for name in "" Night Sunset; do
+          if ! grep -q "<activity-alias android:name=\".MainActivity$name\"" $manifest; then
             echo "::error::The manifest has no .MainActivity$name alias."
             exit 1
           fi
         done
+        if ! test -f "$(dirname $(find android/app/src/main/java -name MainActivity.kt))/AppActivity.kt"; then
+          echo "::error::The plugin wrote no AppActivity.kt beside MainActivity.kt."
+          exit 1
+        fi
 
     - name: Compile the example
       run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a

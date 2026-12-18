@@ -64,9 +64,7 @@ export function getIcon(): Promise<string> {
  * or the phone can't change icons. Rejects when the system refuses.
  *
  * iOS shows its own alert ("You have changed the icon for …") and resolves when
- * the user dismisses it. Android closes the app: Android ends the app's task when
- * the entry it was opened from is switched off, so this closes it at once, and
- * the app opens again from the new icon. Tell the user before calling it.
+ * the user dismisses it. Android shows nothing, and the app stays open.
  */
 export function setIcon(name: string): Promise<boolean> {
   return getHybrid()?.setIcon(name) ?? Promise.resolve(false)

@@ -8,15 +8,15 @@ import android.util.Log
 /**
  * Runs after each update of the app. Android keeps which launcher entries are on through
  * updates, so an update that drops the alias of the icon in use would leave the app with
- * no launcher entry: its icon gone, or opening App info, and its links unanswered. Then
- * this turns MainActivity back on, and the app has its default icon again.
+ * no launcher entry: its icon gone, or opening App info. Then this turns the default icon's
+ * entry back on.
  */
 class AppIconRepairReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
     try {
       if (AppIcons.repair(context)) {
-        Log.w(TAG, "The update left no launcher entry on, so MainActivity is back on")
+        Log.w(TAG, "The update left no launcher entry on, so the default icon is back on")
       }
     } catch (error: Exception) {
       Log.e(TAG, "Couldn't check the launcher entries after the update", error)

@@ -6,10 +6,10 @@ builds the alternate icons from your PNGs.
 
 - **iOS**: alternate icons through `UIApplication.setAlternateIconName`, with
   light, dark and tinted variants.
-- **Android**: one `<activity-alias>` per icon. A phone that never changes its
-  icon keeps the same launcher entry, so an update that adds this package moves
-  no home-screen icon, and deep links, App Links and share targets keep working
-  under every icon.
+- **Android**: one `<activity-alias>` per icon. The app stays open when the icon
+  changes. The default icon keeps the launcher entry the app already had, so an
+  update that adds this package moves no home-screen icon, and deep links, App
+  Links and share targets keep working under every icon.
 
 ## Install
 
@@ -95,36 +95,49 @@ Offer `Default` beside the others, so the user can go back.
 **iOS** shows its own alert, "You have changed the icon for …", every time.
 Apps can't turn it off. `setIcon` resolves when the user dismisses it.
 
-**Android closes the app.** Android ends an app's task when the launcher entry
-it was opened from is switched off, about a second after the switch. Rather
-than let that look like a crash, `setIcon` closes the app at once and takes it
-out of Recents; the user opens it again from the new icon. Tell the user before
-you call it, for example "The app will close to change its icon". The app's
-process keeps running, so work started just before the call, such as sending an
-analytics event, still completes.
+**Android** shows nothing: the app stays open, and the launcher redraws the
+icon. (Before 0.3.0 the app closed; see
+[How it works on Android](#how-it-works-on-android).)
 
 ## How it works on Android
 
-MainActivity is the default icon's entry, launcher filter and all. Each
-alternate icon is an `<activity-alias>` of MainActivity, `.MainActivity<Name>`,
-off in the manifest, with copies of all of MainActivity's intent filters. The
-plugin copies them in a finalized mod, after every other plugin has changed the
-manifest, so its place in the plugin list doesn't matter.
+Each icon is a launcher entry: an `<activity-alias>` with MainActivity's
+launcher intent filter, targeting the package's `AppIconLauncherActivity`. The
+default icon's entry is `.MainActivity`, the name the app's launcher entry
+already had, so launchers keep their home-screen icons through the update that
+adds this. Each other icon's, `.MainActivity<Name>`, is off in the manifest.
 
-One entry is on at a time. Switching to an alternate turns its alias on first,
-then MainActivity off; switching back puts every entry back to its manifest
-state, as on a fresh install. A receiver for `MY_PACKAGE_REPLACED` checks
-after each update that some launcher entry is on, and turns MainActivity back
-on if none is.
+The app's activity becomes `.AppActivity`: a one-line subclass of MainActivity
+that the plugin writes, so MainActivity's code doesn't change. It keeps every
+intent filter but the launcher's (deep links, App Links, share targets), and
+nothing ever turns it off.
 
-So that every icon keeps working, **nothing may start MainActivity by its class
-name** while an alternate icon is in use: MainActivity is off then. Open the
-app with `getLaunchIntentForPackage`, or an intent the aliases answer.
-React Native's own code, push SDKs and payment SDKs already do. Two that don't:
+`AppIconLauncherActivity` opens `.AppActivity` in the same task with the same
+intent and finishes without drawing. Its `android:relinquishTaskIdentity`
+makes the task `.AppActivity`'s. That is what keeps the app open. Android ends
+the activities and tasks of a component that is turned off. Since the task is
+never the entry's, turning an entry off ends nothing. Without the hand-over,
+Android ends the task about ten seconds after its entry goes off, when it
+announces the change.
 
-- `expo-dev-launcher`, in development builds: after a switch to an alternate
-  icon, a dev build can't open a bundle (see the FAQ).
-- Static shortcuts (`res/xml/shortcuts.xml`) that name `.MainActivity`.
+One entry is on at a time. Switching turns the new entry on first. Going back
+to the default icon puts every entry back to its manifest state, as on a fresh
+install. A receiver for `MY_PACKAGE_REPLACED` checks after each update that
+some launcher entry is on, and turns the default icon's back on if none is.
+
+The plugin makes these changes in a finalized mod, after every other plugin, so
+its place in the plugin list doesn't matter. At the start of the next prebuild
+it puts `.MainActivity` back as it was, so plugins that look for it find it.
+
+Start the app with `getLaunchIntentForPackage`, an intent `.AppActivity`
+answers, or `.AppActivity` by name. React Native's own code, push SDKs and
+payment SDKs already do this. `.MainActivity` is now the default icon's entry,
+which is off while another icon is in use. So code that starts
+`MainActivity::class.java`, or a static shortcut (`res/xml/shortcuts.xml`) that
+names `.MainActivity`, works only under the default icon.
+
+Recents shows the app's own icon (the manifest's `android:icon`) under every
+icon: the task is `.AppActivity`'s, not the launcher entry's.
 
 ## Bare React Native
 
@@ -133,39 +146,62 @@ Without Expo, do by hand what the plugin does:
 - **iOS**: add an `<Name>.appiconset` to the app's asset catalog, and list the
   names in the app target's build setting *Alternate App Icon Sets*
   (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`).
-- **Android**: after MainActivity, add for each icon:
+- **Android**: make `MainActivity` open (Kotlin), and add
+  `class AppActivity : MainActivity()` beside it. In the manifest, rename the
+  `.MainActivity` `<activity>` to `.AppActivity` and move its launcher
+  `<intent-filter>` (`MAIN` + `LAUNCHER`) to the entries below. Then, after
+  every `<activity>`:
 
   ```xml
+  <activity
+    android:name="com.margelo.nitro.appiconchanger.AppIconLauncherActivity"
+    android:exported="false"
+    android:relinquishTaskIdentity="true"
+    android:theme="@style/AppTheme">
+    <meta-data android:name="react-native-nitro-app-icon-changer.activity" android:value="com.example.AppActivity" />
+  </activity>
+  <activity-alias
+    android:name=".MainActivity"
+    android:targetActivity="com.margelo.nitro.appiconchanger.AppIconLauncherActivity"
+    android:exported="true"
+    android:label="@string/app_name"
+    android:icon="@mipmap/ic_launcher"
+    android:roundIcon="@mipmap/ic_launcher_round">
+    <!-- MainActivity's launcher intent-filter -->
+    <meta-data android:name="react-native-nitro-app-icon-changer.icon" android:value="Default" />
+  </activity-alias>
   <activity-alias
     android:name=".MainActivityGold"
-    android:targetActivity=".MainActivity"
+    android:targetActivity="com.margelo.nitro.appiconchanger.AppIconLauncherActivity"
     android:enabled="false"
     android:exported="true"
     android:label="@string/app_name"
     android:icon="@mipmap/ic_launcher_gold"
     android:roundIcon="@mipmap/ic_launcher_gold_round">
-    <!-- copies of every <intent-filter> of MainActivity -->
+    <!-- MainActivity's launcher intent-filter -->
     <meta-data android:name="react-native-nitro-app-icon-changer.icon" android:value="Gold" />
   </activity-alias>
   ```
 
-  The module finds the icons by that meta-data.
+  The launcher activity takes the app activity's theme, so the system's splash
+  screen is the app's. The module finds the icons by the `icon` meta-data.
 
 ## FAQ
 
 ### The app closes when I change the icon (Android)
 
-That's by design; see [What the user sees](#what-the-user-sees). Android would
-end the app's task a second later anyway.
+That was 0.2.x: there the default icon's entry was the app's own activity, and
+turning it off ended the app. Update to 0.3.0 and prebuild again.
 
-### After changing the icon, the development build won't open (Android)
+### A phone was on another icon with 0.2.x (Android)
 
-`expo-dev-launcher` starts MainActivity by its class name, and MainActivity is
-off while an alternate icon is in use. Release builds aren't affected. Put the
-phone back on the default icon, from a release build or with adb:
+It keeps that icon through the update. Android keeps entry states by name, and
+the names are the same.
+
+### Reset a debug build to the default icon (Android)
 
 ```sh
-# <app> is the application ID, <main> MainActivity's full class name (com.example.MainActivity).
+# <app> is the application ID, <main> the full name of the default icon's entry (com.example.MainActivity).
 adb shell run-as <app> cmd package default-state <app>/<main>
 adb shell run-as <app> cmd package default-state <app>/<main><Name>
 ```
@@ -176,15 +212,26 @@ adb shell run-as <app> cmd package default-state <app>/<main><Name>
 ### The icon opens App info, or vanished from the home screen, after an update (Android)
 
 The update dropped the alias of the icon the phone was using, so no launcher
-entry was on. The package's update receiver turns MainActivity back on, and the
-app gets its default icon back. Don't drop shipped icons; retire them by giving
+entry was on. The package's update receiver turns the default icon's entry back
+on. Don't drop shipped icons; retire them by giving
 the name other artwork.
 
-### A deep link, App Link or share opens nothing after changing the icon (Android)
+### `react-native run-android` installs the app but can't start it (Android)
 
-The alias lacks one of MainActivity's intent filters, which happens when the
-manifest was edited by hand after prebuild. Run `npx expo prebuild` again: the
-plugin copies every filter MainActivity has.
+It looks for an `<activity>` with the launcher's intent filter, and the
+launcher entries are aliases now. Name the activity:
+
+```sh
+npx react-native run-android --main-activity .AppActivity
+```
+
+`npx expo run:android` follows the aliases and needs nothing.
+
+### Something that opened MainActivity fails after changing the icon (Android)
+
+It starts `.MainActivity` by name, and that's the default icon's entry, off
+while another icon is in use. Start `.AppActivity`, or use
+`getLaunchIntentForPackage`.
 
 ### `getIcons()` returns `[]` on an iPad
 

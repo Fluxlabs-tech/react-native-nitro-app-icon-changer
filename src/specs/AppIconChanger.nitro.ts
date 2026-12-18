@@ -22,7 +22,7 @@ export interface AppIconChanger
    * already, or the phone can't change icons. Rejects when the system refuses.
    *
    * iOS shows its own alert ("You have changed the icon for …") and resolves
-   * when the user dismisses it. Android closes the app (see the README).
+   * when the user dismisses it. Android shows nothing, and the app stays open.
    */
   setIcon(name: string): Promise<boolean>
 }

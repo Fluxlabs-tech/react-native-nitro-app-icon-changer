@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Platform, Pressable, StyleSheet, Text } from 'react-native'
+import { Pressable, StyleSheet, Text } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { getIcon, getIcons, setIcon } from '@fluxlabs/react-native-nitro-app-icon-changer'
@@ -42,19 +42,7 @@ function IconPicker() {
 
   const choose = (name: string) => {
     if (name === current) return
-    if (Platform.OS === 'android') {
-      // Android closes the app to change its icon, so ask first.
-      Alert.alert(
-        'Change the icon?',
-        'The app closes to change its icon. Open it again from the new icon.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Change', onPress: () => void change(name) },
-        ]
-      )
-    } else {
-      void change(name)
-    }
+    void change(name)
   }
 
   return (
