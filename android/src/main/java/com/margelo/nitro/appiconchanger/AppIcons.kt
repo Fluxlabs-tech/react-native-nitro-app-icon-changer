@@ -10,16 +10,16 @@ import android.content.pm.ResolveInfo
 import android.os.Build
 
 /**
- * The app's launcher entries. MainActivity is the default icon's entry. Each alternate icon
- * has an `<activity-alias>` of MainActivity, off in the manifest, which the config plugin
- * writes with copies of all of MainActivity's intent filters and a meta-data entry naming
- * the icon.
+ * The app's launcher entries: one `<activity-alias>` per icon, each with the launcher's intent
+ * filter and a meta-data entry naming its icon. All target [AppIconLauncherActivity]. The
+ * default icon's is `.MainActivity`, on in the manifest; it keeps the name the app's launcher
+ * entry had before, so an update doesn't move a home-screen icon. Each alternate icon's,
+ * `.MainActivity<Name>`, is off in the manifest. The app's own activity has a component name of
+ * its own, keeps the other intent filters (deep links, App Links, share targets), and is never
+ * turned off.
  *
- * One entry is on at a time: MainActivity, or the alias of the icon in use. MainActivity
- * keeps its launcher filter, so the launcher entry of a phone that never changes the icon
- * stays the same through updates, and a launcher never has to move its home-screen icon.
- * Going back to the default icon puts every entry back to its manifest state, as on a
- * fresh install.
+ * One entry is on at a time. Going back to the default icon puts every entry back to its
+ * manifest state, as on a fresh install.
  */
 internal object AppIcons {
   const val DEFAULT = "Default"
@@ -46,25 +46,27 @@ internal object AppIcons {
 
   private class Icon(val name: String, val entry: Entry)
 
+  /** [main] is the default icon's entry, [icons] the alternates'. */
   private class Entries(val main: Entry, val icons: List<Icon>)
 
   /** The manifest doesn't change while the app runs: an update restarts it. */
   @Volatile private var cached: Entries? = null
 
-  /** MainActivity and the icons' aliases, or null when the build has no alternate icons. */
+  /** The icons' entries, or null when the build has no alternate icons. */
   private fun entries(context: Context): Entries? {
     cached?.let { return it }
     val packageName = context.packageName
-    val activities = packageInfo(context).activities.orEmpty()
-    val aliases = activities.filter { it.targetActivity != null && it.iconName != null }
-    val target = aliases.firstOrNull()?.targetActivity ?: return null
-    val main = activities.firstOrNull { it.name == target && it.targetActivity == null } ?: return null
+    val aliases =
+      packageInfo(context).activities.orEmpty().filter { it.targetActivity != null && it.iconName != null }
+    val entry = { alias: ActivityInfo -> Entry(ComponentName(packageName, alias.name), alias.enabled) }
+    val main = aliases.firstOrNull { it.iconName == DEFAULT } ?: return null
     val icons =
       aliases
-        .filter { it.targetActivity == target }
-        .map { Icon(it.iconName!!, Entry(ComponentName(packageName, it.name), it.enabled)) }
+        .filter { it.iconName != DEFAULT }
+        .map { Icon(it.iconName!!, entry(it)) }
         .sortedBy { it.name }
-    return Entries(Entry(ComponentName(packageName, main.name), main.enabled), icons).also { cached = it }
+    if (icons.isEmpty()) return null
+    return Entries(entry(main), icons).also { cached = it }
   }
 
   private val ActivityInfo.iconName: String?
@@ -106,24 +108,26 @@ internal object AppIcons {
   }
 
   /**
-   * Turns MainActivity back on when no launcher entry is on, as after an update that
-   * dropped the alias of the icon in use. True when it did.
+   * Turns the default icon's entry back on when no launcher entry is on, as after an update
+   * that dropped the alias of the icon in use. True when it did.
    */
   fun repair(context: Context): Boolean {
     val packageManager = context.packageManager
     val launcher =
       Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
     if (queryActivities(packageManager, launcher, 0).isNotEmpty()) return false
-    val main =
-      queryActivities(packageManager, launcher, PackageManager.MATCH_DISABLED_COMPONENTS)
-        .map { it.activityInfo }
-        .firstOrNull { it.targetActivity == null } ?: return false
-    val entry = Entry(ComponentName(main.packageName, main.name), main.enabled)
-    apply(packageManager, listOf(entry to entry.on))
+    val main = entries(context)?.main ?: return false
+    apply(packageManager, listOf(main to main.on))
     return true
   }
 
-  /** DONT_KILL_APP: without it the system kills the app as the change lands. */
+  /**
+   * DONT_KILL_APP: without it the system kills the app as the change lands. The app stays open
+   * too: the only entry ever turned off explicitly (DISABLED) is the default icon's, and the
+   * system then ends only the activities and tasks of that component, which none are
+   * ([AppIconLauncherActivity]). An alternate's entry goes off by going back to its manifest
+   * state, which the system doesn't treat as turning it off.
+   */
   private fun apply(packageManager: PackageManager, states: List<Pair<Entry, Int>>) {
     val flags = PackageManager.DONT_KILL_APP
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
