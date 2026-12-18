@@ -46,6 +46,10 @@ jobs:
       run: npm ci
       working-directory: example
 
+    # The example takes the library's types from lib/, which isn't committed.
+    - name: Build the library's types
+      run: npm run typescript
+
     # The app and its Metro and autolinking configs.
     - name: Typecheck the example
       run: npm run typecheck
