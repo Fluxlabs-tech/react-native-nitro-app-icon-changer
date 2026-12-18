@@ -19,6 +19,7 @@
     "react-native-safe-area-context": "~5.11.1"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },

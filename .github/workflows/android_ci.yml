@@ -1,8 +1,8 @@
 name: Android CI
 
-# Builds the example app for Android, which runs the config plugin on the
-# example's two icons and compiles the library's Kotlin and C++ with the app.
-# Release calls this workflow too, on the commit it publishes.
+# Typechecks the example app and builds it for Android, which runs the config
+# plugin on the example's two icons and compiles the library's Kotlin and C++
+# with the app. Release calls this workflow too, on the commit it publishes.
 
 on:
   push:
@@ -44,6 +44,11 @@ jobs:
 
     - name: Install example node modules
       run: npm ci
+      working-directory: example
+
+    # The app and its Metro and autolinking configs.
+    - name: Typecheck the example
+      run: npm run typecheck
       working-directory: example
 
     # example/android isn't committed. Prebuild generates it and applies the

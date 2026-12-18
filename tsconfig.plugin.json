@@ -1,0 +1,26 @@
+{
+  // Checks app.plugin.ts, the Expo config plugin. Expo compiles it when an app
+  // prebuilds, with TypeScript when the app has it and by stripping the types
+  // when it doesn't, so it is checked here and not built, and it may only use
+  // syntax that stripping leaves runnable (erasableSyntaxOnly).
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "esModuleInterop": true,
+    "target": "es2022",
+    "lib": ["es2022"],
+    "types": ["node"],
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "files": ["app.plugin.ts"]
+}

@@ -18,8 +18,9 @@ npm install @fluxlabs/react-native-nitro-app-icon-changer react-native-nitro-mod
 ```
 
 It needs React Native 0.75 or later and `react-native-nitro-modules` 0.37 or
-later; it is tested on React Native 0.88 with Expo SDK 58. Rebuild the app after
-installing: it contains native code.
+later, and its Expo config plugin needs Expo SDK 56 or later; it is tested on
+React Native 0.88 with Expo SDK 58. Rebuild the app after installing: it
+contains native code.
 
 ## Add the icons (Expo)
 
@@ -62,6 +63,9 @@ Add the plugin and give each icon a name and its images:
 
 Then run `npx expo prebuild` (or build with EAS). In TypeScript configs the
 options type is `AppIconsPluginProps`.
+
+The plugin is TypeScript, `app.plugin.ts`, which Expo compiles when it reads
+the `plugins` list. Name it there, as above: an `app.config.ts` can't import it.
 
 **Never remove a shipped icon, or the plugin.** Android keeps which launcher
 entry a phone has on through updates. Retire an icon by giving its name other
@@ -199,12 +203,27 @@ Launchers redraw when Android tells them about the change, which can take a
 second or two. Some launchers move the icon to a new place on the home screen
 when it changes.
 
+### Prebuild fails on the plugin with Expo SDK 55 or earlier
+
+The plugin is `app.plugin.ts`, and Expo loads a plugin written in TypeScript
+from SDK 56 (`@expo/config-plugins` 56.0.7) on. Older versions look only for
+`app.plugin.js`. Upgrade Expo, or stay on version 0.1.0 of this package, whose
+plugin is JavaScript.
+
+### `Cannot find module '…/app.plugin'` or `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` from app.config.ts
+
+The app's `app.config.ts` imports the plugin. Expo compiles the plugin only
+when it reads the `plugins` list, and Node won't run TypeScript from
+`node_modules`. Name the plugin in `plugins` instead:
+`["@fluxlabs/react-native-nitro-app-icon-changer", { icons }]`.
+
 ## Example app
 
 [`example/`](https://github.com/Fluxlabs-tech/react-native-nitro-app-icon-changer/tree/main/example)
 is an Expo app with two alternate icons, Night and Sunset. To run it, install
 the node modules at the root and in `example/`, then run `npx expo run:ios` or
-`npx expo run:android` in `example/`. CI builds it for Android and iOS on every
+`npx expo run:android` in `example/`. Its Metro config is TypeScript, which
+Node runs without a flag from 22.18. CI builds it for Android and iOS on every
 pull request, and before every release.
 
 ## License
