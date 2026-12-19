@@ -24,7 +24,10 @@
  * home-screen icon; each other icon's is `.MainActivity<Name>`, off in the manifest. The app's
  * activity becomes `.AppActivity`, a subclass of MainActivity written here, with every other
  * intent filter (deep links, App Links, share targets); nothing turns it off, so switching
- * icons leaves the app open. This runs as a finalized mod, after every other plugin's changes,
+ * icons leaves the app open. Each other icon also gives it a second name, `.AppActivity<Name>`,
+ * an alias with that icon and no intent filter, always on: the launcher activity opens the app
+ * by it while that icon is in use, so Recents draws that icon for the app's task. This runs as a
+ * finalized mod, after every other plugin's changes,
  * so the plugin's place in the plugin list doesn't matter. At the start of the next prebuild a
  * dangerous mod puts `.MainActivity` back as it was, for the other plugins.
  *
@@ -54,11 +57,17 @@ import type { AppIcon, AppIconsPluginProps } from './src'
 type IosIcon = NonNullable<AppIcon['ios']>
 type AndroidIcon = NonNullable<AppIcon['android']>
 
-/** The meta-data that marks an icon's alias; the module finds the icons by it. */
+/** The meta-data that marks an icon's launcher entry; the module finds the icons by it. */
 const ICON_META_DATA = 'react-native-nitro-app-icon-changer.icon'
 
-/** On the launcher activity: the full class name of the app's activity, which it opens. */
+/**
+ * The full class name of the activity the launcher activity opens. On the launcher activity:
+ * the app's activity. On an icon's launcher entry: the app's activity under that icon's name.
+ */
 const ACTIVITY_META_DATA = 'react-native-nitro-app-icon-changer.activity'
+
+/** The meta-data that marks the app activity's name under an icon; its value is the icon's. */
+const TASK_META_DATA = 'react-native-nitro-app-icon-changer.task'
 
 /** What every icon's entry opens (android/…/AppIconLauncherActivity.kt). */
 const LAUNCHER_ACTIVITY = 'com.margelo.nitro.appiconchanger.AppIconLauncherActivity'
@@ -257,12 +266,16 @@ type Activity = AndroidConfig.Manifest.ManifestActivity & {
   'meta-data'?: AndroidConfig.Manifest.ManifestMetaData[]
 }
 
+/** An alias this plugin writes: an icon's launcher entry, or the app activity's name under an icon. */
 const isIconAlias = (alias: AndroidConfig.Manifest.ManifestActivityAlias) =>
-  (alias['meta-data'] || []).some((data) => data.$['android:name'] === ICON_META_DATA)
+  (alias['meta-data'] || []).some(
+    (data) => data.$['android:name'] === ICON_META_DATA || data.$['android:name'] === TASK_META_DATA
+  )
 
 /**
  * MainActivity's launcher filter goes to one alias per icon, each targeting the launcher
- * activity. MainActivity becomes `.AppActivity` and keeps every other filter.
+ * activity. MainActivity becomes `.AppActivity` and keeps every other filter. Each alternate
+ * icon also gets an alias of `.AppActivity` that carries the icon.
  */
 function addLauncherEntries(
   manifest: AndroidConfig.Manifest.AndroidManifest,
@@ -309,18 +322,38 @@ function addLauncherEntries(
       ...(roundIcon ? { 'android:roundIcon': roundIcon } : {}),
     },
     'intent-filter': structuredClone(launcherFilters),
-    'meta-data': [{ $: { 'android:name': ICON_META_DATA, 'android:value': name } }],
+    'meta-data': [
+      { $: { 'android:name': ICON_META_DATA, 'android:value': name } },
+      {
+        $: {
+          'android:name': ACTIVITY_META_DATA,
+          'android:value': name === 'Default' ? appActivity : `${appActivity}${name}`,
+        },
+      },
+    ],
+  })
+  // Recents draws a task with the icon of the component it was opened as. Nothing turns this
+  // one off, so a task opened as it outlives a switch.
+  const task = (name: string, icon: string, roundIcon: string): IconAlias => ({
+    $: {
+      'android:name': `.${APP_ACTIVITY}${name}`,
+      'android:targetActivity': `.${APP_ACTIVITY}`,
+      'android:exported': 'false',
+      'android:icon': icon,
+      'android:roundIcon': roundIcon,
+    },
+    'meta-data': [{ $: { 'android:name': TASK_META_DATA, 'android:value': name } }],
   })
   const appIcon = mainActivity.$['android:icon'] || application.$['android:icon'] || '@mipmap/ic_launcher'
   const appRoundIcon = mainActivity.$['android:roundIcon'] || application.$['android:roundIcon']
   const aliases = [
     entry('Default', appIcon, appRoundIcon, true),
-    ...names.map((name) => {
-      const icon = androidIconName(name)
-      return entry(name, `@mipmap/${icon}`, `@mipmap/${icon}_round`, false)
+    ...names.flatMap((name) => {
+      const icon = `@mipmap/${androidIconName(name)}`
+      return [entry(name, icon, `${icon}_round`, false), task(name, icon, `${icon}_round`)]
     }),
   ]
-  // Aliases follow every activity, so the launcher activity they target comes first.
+  // Aliases follow every activity, so the activities they target come first.
   application['activity-alias'] = [
     ...(application['activity-alias'] || []).filter((alias) => !isIconAlias(alias)),
     ...aliases,
@@ -329,8 +362,8 @@ function addLauncherEntries(
 
 /**
  * Undoes addLauncherEntries: `.AppActivity` back to MainActivity, with the default icon's
- * launcher filter, and the launcher activity and the icons' aliases gone. False when the
- * manifest doesn't have that layout.
+ * launcher filter, and the launcher activity and the icons' aliases, of both kinds, gone. False
+ * when the manifest doesn't have that layout.
  */
 function restoreMainActivity(manifest: AndroidConfig.Manifest.AndroidManifest): boolean {
   const application = AndroidConfig.Manifest.getMainApplication(manifest)

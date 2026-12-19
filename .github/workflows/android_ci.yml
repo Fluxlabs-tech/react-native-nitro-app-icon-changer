@@ -63,7 +63,8 @@ jobs:
 
     # The plugin renames the app's activity to .AppActivity, adds the launcher
     # activity, and makes each icon, the default's .MainActivity included, an
-    # alias of the launcher activity.
+    # alias of the launcher activity. Each alternate icon is also an alias of
+    # .AppActivity, which Recents draws.
     - name: Check the icon aliases
       working-directory: example
       run: |
@@ -74,9 +75,9 @@ jobs:
             exit 1
           fi
         done
-        for name in "" Night Sunset; do
-          if ! grep -q "<activity-alias android:name=\".MainActivity$name\"" $manifest; then
-            echo "::error::The manifest has no .MainActivity$name alias."
+        for name in MainActivity MainActivityNight MainActivitySunset AppActivityNight AppActivitySunset; do
+          if ! grep -q "<activity-alias android:name=\".$name\"" $manifest; then
+            echo "::error::The manifest has no .$name alias."
             exit 1
           fi
         done

@@ -18,11 +18,15 @@ import android.util.Log
  * activity's task, not the entry's. Android ends a task when the component it was opened from is
  * turned off. A task opened from an icon is no longer the entry's task, so switching icons leaves
  * the app open.
+ *
+ * Under an alternate icon it opens the app activity by the name that carries that icon
+ * (`.AppActivity<Name>`, an alias nothing turns off). Recents draws a task with the icon of the
+ * component the task was opened as, so it draws the icon in use, as it draws any app's.
  */
 class AppIconLauncherActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val target = appActivity(this)
+    val target = named(this, componentName) ?: appActivity(this)
     if (target == null) {
       Log.e(TAG, "The manifest names no app activity for $META_DATA; run prebuild again")
     } else {
@@ -43,23 +47,29 @@ class AppIconLauncherActivity : Activity() {
   internal companion object {
     private const val TAG = "AppIconChanger"
 
-    /** On this activity: the full class name of the app activity it opens. */
+    /**
+     * The full class name of the activity to open. On an icon's entry: the app activity's name
+     * under that icon. On this activity: the app activity's own.
+     */
     private const val META_DATA = "react-native-nitro-app-icon-changer.activity"
 
     /**
-     * The app activity's class, from this activity's own meta-data (an alias's would be the
-     * icon's). Null when the manifest has no launcher activity.
+     * The app activity's class, from this activity's own meta-data. Null when the manifest has
+     * no launcher activity.
      */
-    fun appActivity(context: Context): String? {
-      val self = ComponentName(context.packageName, AppIconLauncherActivity::class.java.name)
+    fun appActivity(context: Context): String? =
+      named(context, ComponentName(context.packageName, AppIconLauncherActivity::class.java.name))
+
+    /** What [component]'s meta-data names: null when it names nothing, or isn't in the manifest. */
+    private fun named(context: Context, component: ComponentName): String? {
       val packageManager = context.packageManager
       val info =
         try {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getActivityInfo(self, PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+            packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
           } else {
             @Suppress("DEPRECATION")
-            packageManager.getActivityInfo(self, PackageManager.GET_META_DATA)
+            packageManager.getActivityInfo(component, PackageManager.GET_META_DATA)
           }
         } catch (error: PackageManager.NameNotFoundException) {
           return null

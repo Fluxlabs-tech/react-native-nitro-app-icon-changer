@@ -136,15 +136,29 @@ which is off while another icon is in use. So code that starts
 `MainActivity::class.java`, or a static shortcut (`res/xml/shortcuts.xml`) that
 names `.MainActivity`, works only under the default icon.
 
-Recents draws a task with the icon of the activity it belongs to, and the
-task is `.AppActivity`'s, whose icon is the app's own. So while another icon is
-in use, the package gives the task that icon (`setTaskDescription`) as
-`.AppActivity` starts and after each switch. Under the default icon it leaves
-Android's. It sets this up as the app starts, from a content provider in its
-own manifest (`AppIconStartup`, which serves nothing), so the app needs no code
-for it. Before 0.3.1, Recents showed the app's own icon under every icon.
+### Recents
 
-Android takes this icon only as a picture, and Pixel's Recents draws a picture
+Recents draws a task with the icon of the component the task was opened as. So
+each alternate icon also gives `.AppActivity` a second name: `.AppActivity<Name>`,
+an alias with that icon and no intent filter, which nothing turns off.
+`AppIconLauncherActivity` opens the app by the name for the icon in use, and
+Recents draws that icon as it draws any app's. Before 0.3.1, Recents showed the
+app's own icon under every icon.
+
+A task keeps the component it was opened as for as long as it lives. So its
+icon is not the one in use in two cases:
+
+- the icon changed while the app was open;
+- something other than the launcher opened the task, such as a link or a
+  notification that goes to `.AppActivity`, whose icon is the app's own.
+
+Until that task ends (the user closes it in Recents, or Android drops it), the
+package gives it a picture of the icon in use with `setTaskDescription`, as
+`.AppActivity` starts and after each switch. It sets this up as the app starts,
+from a content provider in its own manifest (`AppIconStartup`, which serves
+nothing), so the app needs no code for it.
+
+Android takes that only as a picture, and Pixel's Recents draws a picture
 smaller than an app icon, on a disc of the task's primary colour, so the
 package makes that colour the icon's own edge colour. Pixel's Recents also
 keeps the icon it read when the app last came to the front: after a switch
@@ -192,11 +206,20 @@ Without Expo, do by hand what the plugin does:
     android:roundIcon="@mipmap/ic_launcher_gold_round">
     <!-- MainActivity's launcher intent-filter -->
     <meta-data android:name="react-native-nitro-app-icon-changer.icon" android:value="Gold" />
+    <meta-data android:name="react-native-nitro-app-icon-changer.activity" android:value="com.example.AppActivityGold" />
   </activity-alias>
+  <activity-alias
+    android:name=".AppActivityGold"
+    android:targetActivity=".AppActivity"
+    android:exported="false"
+    android:icon="@mipmap/ic_launcher_gold"
+    android:roundIcon="@mipmap/ic_launcher_gold_round" />
   ```
 
   The launcher activity takes the app activity's theme, so the system's splash
-  screen is the app's. The module finds the icons by the `icon` meta-data.
+  screen is the app's. The module finds the icons by the `icon` meta-data. An
+  alternate icon's `activity` meta-data names what its entry opens: the alias of
+  `.AppActivity` with the same icon, which [Recents](#recents) draws.
 
 ## FAQ
 
@@ -261,6 +284,19 @@ warning in the JS console says which.
 Launchers redraw when Android tells them about the change, which can take a
 second or two. Some launchers move the icon to a new place on the home screen
 when it changes.
+
+### Recents shows the app's own icon under another icon (Android)
+
+That was before 0.3.1. Update and prebuild again: the plugin adds a manifest
+entry for each icon, which is what Recents draws.
+
+### Recents shows the icon smaller, on a plain disc (Android)
+
+That is a picture of the icon, which the package gives a task that was opened
+before the icon changed, or that a link or a notification opened. Pixel's
+Recents draws any picture that way. A task opened from the launcher shows the
+real icon, so the picture lasts until the user closes the app in Recents and
+opens it from its icon. See [Recents](#recents).
 
 ### Prebuild fails on the plugin with Expo SDK 55 or earlier
 

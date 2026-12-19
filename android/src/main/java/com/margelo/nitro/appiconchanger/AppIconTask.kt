@@ -3,9 +3,11 @@ package com.margelo.nitro.appiconchanger
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,26 +20,34 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Recents draws a task with the icon of the activity the task belongs to. The app's task belongs
- * to the app activity ([AppIconLauncherActivity] hands it over), whose icon is the app's own, so
- * Recents would show that under every icon. While an alternate icon is in use, the app activity
- * gives its task that icon instead, with `setTaskDescription`: as it starts, and again after each
- * switch. Under the default icon it leaves Android's own.
+ * Recents draws a task with the icon of the component the task was opened as.
+ * [AppIconLauncherActivity] opens the app activity by the name that carries the icon in use, so a
+ * task opened from the launcher has that icon by itself, and Recents draws it as it draws any
+ * app's.
  *
- * Android takes the icon only as a picture, and Pixel's Recents draws a picture smaller than an
- * app icon, on a disc of the task's primary colour. So the description's primary colour is the
+ * A task keeps the component it was opened as. So its icon is not the one in use after the icon
+ * changes while the app is open, or when something other than the launcher opened the task (a
+ * link, a notification): that goes to the app activity under its own name, which has the app's
+ * own icon. For as long as that lasts, the app activity gives its task a picture of the icon in
+ * use, with `setTaskDescription`: as it starts, and again after each switch.
+ *
+ * Android takes that only as a picture, and Pixel's Recents draws a picture smaller than an app
+ * icon, on a disc of the task's primary colour. So the description's primary colour is the
  * icon's own edge colour, and the disc reads as the icon's background.
  *
- * [AppIconStartup] registers it as the app starts. Finding the icon reads PackageManager, so it
+ * [AppIconStartup] registers it as the app starts. Finding the icons reads PackageManager, so it
  * runs on a thread of its own, after the activity is created.
  */
 internal object AppIconTask : Application.ActivityLifecycleCallbacks {
   private const val TAG = "AppIconChanger"
 
+  /** In [shown]: the task has no picture, and Recents draws the task's own icon. */
+  private const val NONE = ""
+
   private val worker = Executors.newSingleThreadExecutor { Thread(it, "AppIconTask").apply { isDaemon = true } }
   private val main = Handler(Looper.getMainLooper())
 
-  /** The app activities alive, each with the icon its task shows. */
+  /** The app activities alive, each with the icon its task has a picture of, or [NONE]. */
   private val shown = Collections.synchronizedMap(WeakHashMap<Activity, String>())
 
   /** The app activity's class name; read on [worker] only. */
@@ -52,14 +62,15 @@ internal object AppIconTask : Application.ActivityLifecycleCallbacks {
   fun install(application: Application) = application.registerActivityLifecycleCallbacks(this)
 
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-    val name = activity.componentName.className
+    // Its class, not its component, which under an alternate icon is that icon's alias.
+    val name = activity.javaClass.name
     worker.execute {
       if (!appActivityRead) {
         appActivity = AppIconLauncherActivity.appActivity(activity)
         appActivityRead = true
       }
       if (name != appActivity || activity.isDestroyed) return@execute
-      shown[activity] = AppIcons.DEFAULT
+      shown[activity] = NONE
       describe(activity)
     }
   }
@@ -68,7 +79,7 @@ internal object AppIconTask : Application.ActivityLifecycleCallbacks {
     shown.remove(activity)
   }
 
-  /** After a switch: each app activity's task takes the new icon. */
+  /** After a switch: each app activity's task shows the new icon. */
   fun refresh() {
     worker.execute { synchronized(shown) { shown.keys.toList() }.forEach(::describe) }
   }
@@ -77,28 +88,62 @@ internal object AppIconTask : Application.ActivityLifecycleCallbacks {
   private fun describe(activity: Activity) {
     val icon =
       try {
-        AppIcons.alternateIcon(activity)
+        val inUse = AppIcons.inUse(activity)
+        val own = if (inUse == null) null else ownIcon(activity)
+        // A task that can't be read is taken to have the app's own icon, the default one.
+        inUse?.takeUnless { if (own == null) it.name == AppIcons.DEFAULT else it.info.iconResource == own }
       } catch (error: Exception) {
         Log.w(TAG, "Couldn't read the icon in use for Recents", error)
         return
       }
-    val name = icon?.first ?: AppIcons.DEFAULT
+    val name = icon?.name ?: NONE
     if (shown[activity] == name) return
-    val picture =
-      icon?.let { (iconName, drawable) ->
-        drawn?.takeIf { it.name == iconName }
-          ?: run {
-            val size = activity.getSystemService(ActivityManager::class.java).launcherLargeIconSize
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(Canvas(bitmap))
-            Drawn(iconName, bitmap, edgeColor(bitmap)).also { drawn = it }
-          }
-      }
+    val picture = if (icon == null) null else drawn?.takeIf { it.name == name } ?: draw(activity, icon)
     main.post {
       if (activity.isDestroyed) return@post
       activity.setTaskDescription(description(activity, picture))
       shown[activity] = name
+    }
+  }
+
+  /** The icon as the launcher draws it: round where the phone's icons are. */
+  private fun draw(activity: Activity, icon: AppIcons.Icon): Drawn {
+    val size = activity.getSystemService(ActivityManager::class.java).launcherLargeIconSize
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val drawable = icon.info.loadIcon(activity.packageManager)
+    drawable.setBounds(0, 0, size, size)
+    drawable.draw(Canvas(bitmap))
+    return Drawn(icon.name, bitmap, edgeColor(bitmap)).also { drawn = it }
+  }
+
+  /**
+   * The icon Recents draws for this activity's task by itself: that of the component the task was
+   * opened as. Null when the task can't be read.
+   */
+  private fun ownIcon(activity: Activity): Int? {
+    val tasks = activity.getSystemService(ActivityManager::class.java).appTasks.mapNotNull { it.taskInfo }
+    val task =
+      tasks.firstOrNull {
+        val id =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            it.taskId
+          } else {
+            @Suppress("DEPRECATION")
+            it.persistentId
+          }
+        id == activity.taskId
+      }
+    val component = task?.baseIntent?.component ?: return null
+    val packageManager = activity.packageManager
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getActivityInfo(component, 0)
+      }.iconResource
+    } catch (error: PackageManager.NameNotFoundException) {
+      null
     }
   }
 
