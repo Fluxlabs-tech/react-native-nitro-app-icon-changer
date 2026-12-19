@@ -96,7 +96,8 @@ Offer `Default` beside the others, so the user can go back.
 Apps can't turn it off. `setIcon` resolves when the user dismisses it.
 
 **Android** shows nothing: the app stays open, and the launcher redraws the
-icon. (Before 0.3.0 the app closed; see
+icon. [Recents](#recents) shows the new icon from the next time the app starts.
+(Before 0.3.0 the app closed; see
 [How it works on Android](#how-it-works-on-android).)
 
 ## How it works on Android
@@ -107,10 +108,12 @@ default icon's entry is `.MainActivity`, the name the app's launcher entry
 already had, so launchers keep their home-screen icons through the update that
 adds this. Each other icon's, `.MainActivity<Name>`, is off in the manifest.
 
-The app's activity becomes `.AppActivity`: a one-line subclass of MainActivity
+The app's activity becomes `.AppActivity`: a small subclass of MainActivity
 that the plugin writes, so MainActivity's code doesn't change. It keeps every
 intent filter but the launcher's (deep links, App Links, share targets), and
-nothing ever turns it off.
+nothing ever turns it off. Its one method keeps the app open behind the
+launcher when Back leaves the first screen: Android does that only for an
+activity the launcher opened itself.
 
 `AppIconLauncherActivity` opens `.AppActivity` in the same task with the same
 intent and finishes without drawing. Its `android:relinquishTaskIdentity`
@@ -136,8 +139,39 @@ which is off while another icon is in use. So code that starts
 `MainActivity::class.java`, or a static shortcut (`res/xml/shortcuts.xml`) that
 names `.MainActivity`, works only under the default icon.
 
-Recents shows the app's own icon (the manifest's `android:icon`) under every
-icon: the task is `.AppActivity`'s, not the launcher entry's.
+### Recents
+
+Recents draws a task with the icon of the component the task was opened as. So
+each alternate icon also gives `.AppActivity` a second name: `.AppActivity<Name>`,
+an alias with that icon and no intent filter, which nothing turns off.
+`AppIconLauncherActivity` opens the app by the name for the icon in use, and
+Recents draws that icon as it draws any app's. Before 0.3.1, Recents showed the
+app's own icon under every icon.
+
+A task keeps the component it was opened as for as long as it lives. Two kinds
+of task would have another icon than the one in use:
+
+- one that a link opened, or a notification with a link: those go to
+  `.AppActivity`, whose icon is the app's own;
+- one opened before the icon changed.
+
+The package's `android:appComponentFactory` handles both
+(`AppIconComponentFactory`, which extends AndroidX's). Android asks it for each
+activity it is about to create. When that is the app activity under a name that
+isn't the icon's, it creates a stand-in instead. The stand-in opens the same
+intent through the icon's launcher entry, in a new task, and removes the old
+task. The app's own activity is never created for the old task, so the app
+starts once.
+
+This happens only as the app activity is created: when the app starts, or
+comes back after Android stopped it. So:
+
+- After the icon changes while the app is open, Recents keeps the previous
+  icon until the app is next started.
+- A share that hands over files (`FLAG_GRANT_READ_URI_PERMISSION`) stays in the
+  task it opened: that access ends with the activity that received it.
+- Below Android 9 there is no component factory, and a task keeps the icon it
+  was opened with.
 
 ## Bare React Native
 
@@ -147,10 +181,16 @@ Without Expo, do by hand what the plugin does:
   names in the app target's build setting *Alternate App Icon Sets*
   (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`).
 - **Android**: make `MainActivity` open (Kotlin), and add
-  `class AppActivity : MainActivity()` beside it. In the manifest, rename the
+  `class AppActivity : MainActivity()` beside it, overriding
+  `invokeDefaultOnBackPressed` with
+  `if (!moveTaskToBack(false)) super.invokeDefaultOnBackPressed()`. In the
+  manifest, rename the
   `.MainActivity` `<activity>` to `.AppActivity` and move its launcher
-  `<intent-filter>` (`MAIN` + `LAUNCHER`) to the entries below. Then, after
-  every `<activity>`:
+  `<intent-filter>` (`MAIN` + `LAUNCHER`) to the entries below. On
+  `<application>`, set
+  `android:appComponentFactory="com.margelo.nitro.appiconchanger.AppIconComponentFactory"`
+  and `tools:replace="android:appComponentFactory"`. Then, after every
+  `<activity>`:
 
   ```xml
   <activity
@@ -180,11 +220,20 @@ Without Expo, do by hand what the plugin does:
     android:roundIcon="@mipmap/ic_launcher_gold_round">
     <!-- MainActivity's launcher intent-filter -->
     <meta-data android:name="react-native-nitro-app-icon-changer.icon" android:value="Gold" />
+    <meta-data android:name="react-native-nitro-app-icon-changer.activity" android:value="com.example.AppActivityGold" />
   </activity-alias>
+  <activity-alias
+    android:name=".AppActivityGold"
+    android:targetActivity=".AppActivity"
+    android:exported="false"
+    android:icon="@mipmap/ic_launcher_gold"
+    android:roundIcon="@mipmap/ic_launcher_gold_round" />
   ```
 
   The launcher activity takes the app activity's theme, so the system's splash
-  screen is the app's. The module finds the icons by the `icon` meta-data.
+  screen is the app's. The module finds the icons by the `icon` meta-data. An
+  alternate icon's `activity` meta-data names what its entry opens: the alias of
+  `.AppActivity` with the same icon, which [Recents](#recents) draws.
 
 ## FAQ
 
@@ -192,6 +241,13 @@ Without Expo, do by hand what the plugin does:
 
 That was 0.2.x: there the default icon's entry was the app's own activity, and
 turning it off ended the app. Update to 0.3.0 and prebuild again.
+
+### After Back on the first screen, the app starts over (Android)
+
+That was 0.3.0: Android closes the first screen on Back unless the launcher
+opened it, and since 0.3.0 the package's launcher activity opens it. From 0.3.1
+the app's activity moves the app behind the launcher itself, and the next open
+picks up where it was. Update and prebuild again.
 
 ### A phone was on another icon with 0.2.x (Android)
 
@@ -249,6 +305,27 @@ warning in the JS console says which.
 Launchers redraw when Android tells them about the change, which can take a
 second or two. Some launchers move the icon to a new place on the home screen
 when it changes.
+
+### Recents shows the app's own icon under another icon (Android)
+
+That was before 0.3.1. Update and prebuild again: the plugin adds a manifest
+entry for each icon, which is what Recents draws.
+
+### Recents shows the previous icon after the icon changes (Android)
+
+The app was open when it changed. A task keeps the icon it was opened with, and
+the package moves the app to a task with the new icon the next time the app
+starts: after the user closes it in Recents, or after Android stops it in the
+background. See [Recents](#recents).
+
+### Another library's component factory stops working (Android)
+
+Android has room for one `android:appComponentFactory`. The plugin puts the
+package's on `<application>` with `tools:replace`, over AndroidX's (which it
+extends) and over any other library's. If a library needs its own, write a
+factory that extends `com.margelo.nitro.appiconchanger.AppIconComponentFactory`
+and does that library's work too, and name it on `<application>` yourself: the
+plugin leaves a factory the app names.
 
 ### Prebuild fails on the plugin with Expo SDK 55 or earlier
 

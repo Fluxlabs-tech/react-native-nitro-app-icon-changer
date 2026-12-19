@@ -24,7 +24,12 @@
  * home-screen icon; each other icon's is `.MainActivity<Name>`, off in the manifest. The app's
  * activity becomes `.AppActivity`, a subclass of MainActivity written here, with every other
  * intent filter (deep links, App Links, share targets); nothing turns it off, so switching
- * icons leaves the app open. This runs as a finalized mod, after every other plugin's changes,
+ * icons leaves the app open. Each other icon also gives it a second name, `.AppActivity<Name>`,
+ * an alias with that icon and no intent filter, always on: the launcher activity opens the app
+ * by it while that icon is in use, so Recents draws that icon for the app's task. The
+ * `<application>` gets the module's `android:appComponentFactory`, which sends a start that
+ * doesn't come from the launcher (a link, a task opened under another icon) through the launcher
+ * activity too. This runs as a finalized mod, after every other plugin's changes,
  * so the plugin's place in the plugin list doesn't matter. At the start of the next prebuild a
  * dangerous mod puts `.MainActivity` back as it was, for the other plugins.
  *
@@ -43,6 +48,7 @@ import path from 'node:path'
 import {
   AndroidConfig,
   IOSConfig,
+  WarningAggregator,
   withDangerousMod,
   withFinalizedMod,
   withXcodeProject,
@@ -54,17 +60,26 @@ import type { AppIcon, AppIconsPluginProps } from './src'
 type IosIcon = NonNullable<AppIcon['ios']>
 type AndroidIcon = NonNullable<AppIcon['android']>
 
-/** The meta-data that marks an icon's alias; the module finds the icons by it. */
+/** The meta-data that marks an icon's launcher entry; the module finds the icons by it. */
 const ICON_META_DATA = 'react-native-nitro-app-icon-changer.icon'
 
-/** On the launcher activity: the full class name of the app's activity, which it opens. */
+/**
+ * The full class name of the activity the launcher activity opens. On the launcher activity:
+ * the app's activity. On an icon's launcher entry: the app's activity under that icon's name.
+ */
 const ACTIVITY_META_DATA = 'react-native-nitro-app-icon-changer.activity'
+
+/** The meta-data that marks the app activity's name under an icon; its value is the icon's. */
+const TASK_META_DATA = 'react-native-nitro-app-icon-changer.task'
 
 /** What every icon's entry opens (android/…/AppIconLauncherActivity.kt). */
 const LAUNCHER_ACTIVITY = 'com.margelo.nitro.appiconchanger.AppIconLauncherActivity'
 
 /** The app's activity: MainActivity's subclass, under a component name nothing turns off. */
 const APP_ACTIVITY = 'AppActivity'
+
+/** Creates the app's activities (android/…/AppIconComponentFactory.kt). It extends AndroidX's. */
+const COMPONENT_FACTORY = 'com.margelo.nitro.appiconchanger.AppIconComponentFactory'
 
 const withAppIcons: ConfigPlugin<AppIconsPluginProps | void> = (config, props) => {
   const icons: Record<string, AppIcon> = (props && props.icons) || {}
@@ -240,6 +255,7 @@ const withAndroidAppIcons: ConfigPlugin<Record<string, AndroidIcon>> = (config, 
       const manifestPath = await AndroidConfig.Paths.getAndroidManifestAsync(projectRoot)
       const manifest = await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath)
       addLauncherEntries(manifest, Object.keys(icons), `${packageName}.${APP_ACTIVITY}`)
+      setComponentFactory(manifest)
       await AndroidConfig.Manifest.writeAndroidManifestAsync(manifestPath, manifest)
       return config
     },
@@ -257,12 +273,16 @@ type Activity = AndroidConfig.Manifest.ManifestActivity & {
   'meta-data'?: AndroidConfig.Manifest.ManifestMetaData[]
 }
 
+/** An alias this plugin writes: an icon's launcher entry, or the app activity's name under an icon. */
 const isIconAlias = (alias: AndroidConfig.Manifest.ManifestActivityAlias) =>
-  (alias['meta-data'] || []).some((data) => data.$['android:name'] === ICON_META_DATA)
+  (alias['meta-data'] || []).some(
+    (data) => data.$['android:name'] === ICON_META_DATA || data.$['android:name'] === TASK_META_DATA
+  )
 
 /**
  * MainActivity's launcher filter goes to one alias per icon, each targeting the launcher
- * activity. MainActivity becomes `.AppActivity` and keeps every other filter.
+ * activity. MainActivity becomes `.AppActivity` and keeps every other filter. Each alternate
+ * icon also gets an alias of `.AppActivity` that carries the icon.
  */
 function addLauncherEntries(
   manifest: AndroidConfig.Manifest.AndroidManifest,
@@ -309,28 +329,76 @@ function addLauncherEntries(
       ...(roundIcon ? { 'android:roundIcon': roundIcon } : {}),
     },
     'intent-filter': structuredClone(launcherFilters),
-    'meta-data': [{ $: { 'android:name': ICON_META_DATA, 'android:value': name } }],
+    'meta-data': [
+      { $: { 'android:name': ICON_META_DATA, 'android:value': name } },
+      {
+        $: {
+          'android:name': ACTIVITY_META_DATA,
+          'android:value': name === 'Default' ? appActivity : `${appActivity}${name}`,
+        },
+      },
+    ],
+  })
+  // Recents draws a task with the icon of the component it was opened as. Nothing turns this
+  // one off, so a task opened as it outlives a switch.
+  const task = (name: string, icon: string, roundIcon: string): IconAlias => ({
+    $: {
+      'android:name': `.${APP_ACTIVITY}${name}`,
+      'android:targetActivity': `.${APP_ACTIVITY}`,
+      'android:exported': 'false',
+      'android:icon': icon,
+      'android:roundIcon': roundIcon,
+    },
+    'meta-data': [{ $: { 'android:name': TASK_META_DATA, 'android:value': name } }],
   })
   const appIcon = mainActivity.$['android:icon'] || application.$['android:icon'] || '@mipmap/ic_launcher'
   const appRoundIcon = mainActivity.$['android:roundIcon'] || application.$['android:roundIcon']
   const aliases = [
     entry('Default', appIcon, appRoundIcon, true),
-    ...names.map((name) => {
-      const icon = androidIconName(name)
-      return entry(name, `@mipmap/${icon}`, `@mipmap/${icon}_round`, false)
+    ...names.flatMap((name) => {
+      const icon = `@mipmap/${androidIconName(name)}`
+      return [entry(name, icon, `${icon}_round`, false), task(name, icon, `${icon}_round`)]
     }),
   ]
-  // Aliases follow every activity, so the launcher activity they target comes first.
+  // Aliases follow every activity, so the activities they target come first.
   application['activity-alias'] = [
     ...(application['activity-alias'] || []).filter((alias) => !isIconAlias(alias)),
     ...aliases,
   ]
 }
 
+/** The `<application>`, with what this plugin sets that Expo's type leaves out. */
+type Application = AndroidConfig.Manifest.ManifestApplication & {
+  $: { 'android:appComponentFactory'?: string; 'tools:replace'?: string }
+}
+
+/**
+ * Names the module's component factory on `<application>`. AndroidX's manifest names its own, so
+ * the merge needs `tools:replace`. An app that names another keeps it, and then a task keeps the
+ * icon it was opened with.
+ */
+function setComponentFactory(manifest: AndroidConfig.Manifest.AndroidManifest) {
+  const application: Application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest)
+  const named = application.$['android:appComponentFactory']
+  if (named && named !== COMPONENT_FACTORY) {
+    WarningAggregator.addWarningAndroid(
+      'react-native-nitro-app-icon-changer',
+      `The app names its own android:appComponentFactory (${named}), so the module's isn't set: ` +
+        `Recents will show the icon a task was opened with. Have yours extend ${COMPONENT_FACTORY}.`
+    )
+    return
+  }
+  AndroidConfig.Manifest.ensureToolsAvailable(manifest)
+  application.$['android:appComponentFactory'] = COMPONENT_FACTORY
+  const replaced = (application.$['tools:replace'] || '').split(',').filter(Boolean)
+  if (!replaced.includes('android:appComponentFactory')) replaced.push('android:appComponentFactory')
+  application.$['tools:replace'] = replaced.join(',')
+}
+
 /**
  * Undoes addLauncherEntries: `.AppActivity` back to MainActivity, with the default icon's
- * launcher filter, and the launcher activity and the icons' aliases gone. False when the
- * manifest doesn't have that layout.
+ * launcher filter, and the launcher activity and the icons' aliases, of both kinds, gone. False
+ * when the manifest doesn't have that layout.
  */
 function restoreMainActivity(manifest: AndroidConfig.Manifest.AndroidManifest): boolean {
   const application = AndroidConfig.Manifest.getMainApplication(manifest)
@@ -364,6 +432,11 @@ async function writeAppActivityAsync(
   const header = `// Written by @fluxlabs/react-native-nitro-app-icon-changer's config plugin at each prebuild.
 // The app's activity, under a component name of its own: \`.MainActivity\` is the default icon's
 // launcher entry, which turns off while another icon is in use. This one never does.`
+  // React Native's own hook for Back with nothing left to go back to.
+  const reactActivity = /\bReactActivity\b/.test(mainActivity.contents)
+  const back = `// Back on the app's first screen leaves the app open behind the launcher. Android does that
+  // for an activity the launcher opened, and closes any other: the module's launcher activity
+  // opens this one.`
   if (mainActivity.language === 'kt') {
     const open = /^(\s*)(?:open\s+)?class MainActivity\b/m
     const contents = mainActivity.contents.replace(open, '$1open class MainActivity')
@@ -373,7 +446,11 @@ async function writeAppActivityAsync(
     if (contents !== mainActivity.contents) await fs.promises.writeFile(mainActivity.path, contents)
     await fs.promises.writeFile(
       path.join(dir, `${APP_ACTIVITY}.kt`),
-      `package ${packageName}\n\n${header}\nclass ${APP_ACTIVITY} : MainActivity()\n`
+      reactActivity
+        ? `package ${packageName}\n\n${header}\nclass ${APP_ACTIVITY} : MainActivity() {\n  ${back}\n` +
+            `  override fun invokeDefaultOnBackPressed() {\n` +
+            `    if (!moveTaskToBack(false)) super.invokeDefaultOnBackPressed()\n  }\n}\n`
+        : `package ${packageName}\n\n${header}\nclass ${APP_ACTIVITY} : MainActivity()\n`
     )
   } else {
     if (/\bfinal\s+class MainActivity\b/.test(mainActivity.contents)) {
@@ -381,7 +458,11 @@ async function writeAppActivityAsync(
     }
     await fs.promises.writeFile(
       path.join(dir, `${APP_ACTIVITY}.java`),
-      `package ${packageName};\n\n${header}\npublic class ${APP_ACTIVITY} extends MainActivity {}\n`
+      reactActivity
+        ? `package ${packageName};\n\n${header}\npublic class ${APP_ACTIVITY} extends MainActivity {\n  ${back}\n` +
+            `  @Override\n  public void invokeDefaultOnBackPressed() {\n` +
+            `    if (!moveTaskToBack(false)) super.invokeDefaultOnBackPressed();\n  }\n}\n`
+        : `package ${packageName};\n\n${header}\npublic class ${APP_ACTIVITY} extends MainActivity {}\n`
     )
   }
 }

@@ -16,7 +16,8 @@ import android.os.Build
  * entry had before, so an update doesn't move a home-screen icon. Each alternate icon's,
  * `.MainActivity<Name>`, is off in the manifest. The app's own activity has a component name of
  * its own, keeps the other intent filters (deep links, App Links, share targets), and is never
- * turned off.
+ * turned off; nor are the names it has for each alternate icon (`.AppActivity<Name>`), which
+ * aren't launcher entries.
  *
  * One entry is on at a time. Going back to the default icon puts every entry back to its
  * manifest state, as on a fresh install.
@@ -119,6 +120,16 @@ internal object AppIcons {
     val main = entries(context)?.main ?: return false
     apply(packageManager, listOf(main to main.on))
     return true
+  }
+
+  /**
+   * The launcher entry that is on, with its meta-data: null when none is. Its `activity`
+   * meta-data names what [AppIconLauncherActivity] opens through it.
+   */
+  fun launcherEntry(context: Context): ActivityInfo? {
+    val launcher =
+      Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+    return queryActivities(context.packageManager, launcher, PackageManager.GET_META_DATA).firstOrNull()?.activityInfo
   }
 
   /**
