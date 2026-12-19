@@ -2,6 +2,7 @@ package com.margelo.nitro.appiconchanger
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -21,7 +22,7 @@ import android.util.Log
 class AppIconLauncherActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val target = appActivity()
+    val target = appActivity(this)
     if (target == null) {
       Log.e(TAG, "The manifest names no app activity for $META_DATA; run prebuild again")
     } else {
@@ -39,26 +40,34 @@ class AppIconLauncherActivity : Activity() {
     }
   }
 
-  /** The app activity's class, from this activity's own meta-data (an alias's would be the icon's). */
-  private fun appActivity(): String? {
-    val self = ComponentName(packageName, AppIconLauncherActivity::class.java.name)
-    val info =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        packageManager.getActivityInfo(self, PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
-      } else {
-        @Suppress("DEPRECATION")
-        packageManager.getActivityInfo(self, PackageManager.GET_META_DATA)
-      }
-    return info.metaData?.getString(META_DATA)
-  }
-
-  private companion object {
-    const val TAG = "AppIconChanger"
+  internal companion object {
+    private const val TAG = "AppIconChanger"
 
     /** On this activity: the full class name of the app activity it opens. */
-    const val META_DATA = "react-native-nitro-app-icon-changer.activity"
+    private const val META_DATA = "react-native-nitro-app-icon-changer.activity"
 
-    const val TASK_FLAGS =
+    /**
+     * The app activity's class, from this activity's own meta-data (an alias's would be the
+     * icon's). Null when the manifest has no launcher activity.
+     */
+    fun appActivity(context: Context): String? {
+      val self = ComponentName(context.packageName, AppIconLauncherActivity::class.java.name)
+      val packageManager = context.packageManager
+      val info =
+        try {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getActivityInfo(self, PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+          } else {
+            @Suppress("DEPRECATION")
+            packageManager.getActivityInfo(self, PackageManager.GET_META_DATA)
+          }
+        } catch (error: PackageManager.NameNotFoundException) {
+          return null
+        }
+      return info.metaData?.getString(META_DATA)
+    }
+
+    private const val TASK_FLAGS =
       Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
         Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT
   }

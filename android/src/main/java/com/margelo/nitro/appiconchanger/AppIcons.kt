@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.drawable.Drawable
 import android.os.Build
 
 /**
@@ -44,7 +45,7 @@ internal object AppIcons {
     fun isOn(packageManager: PackageManager) = isOn(packageManager.getComponentEnabledSetting(component))
   }
 
-  private class Icon(val name: String, val entry: Entry)
+  private class Icon(val name: String, val entry: Entry, val info: ActivityInfo)
 
   /** [main] is the default icon's entry, [icons] the alternates'. */
   private class Entries(val main: Entry, val icons: List<Icon>)
@@ -63,7 +64,7 @@ internal object AppIcons {
     val icons =
       aliases
         .filter { it.iconName != DEFAULT }
-        .map { Icon(it.iconName!!, entry(it)) }
+        .map { Icon(it.iconName!!, entry(it), it) }
         .sortedBy { it.name }
     if (icons.isEmpty()) return null
     return Entries(entry(main), icons).also { cached = it }
@@ -79,10 +80,19 @@ internal object AppIcons {
   }
 
   /** The icon in use. */
-  fun current(context: Context): String {
-    val entries = entries(context) ?: return DEFAULT
+  fun current(context: Context): String = alternateInUse(context)?.name ?: DEFAULT
+
+  /**
+   * The alternate icon in use, by name and as the launcher draws it (round where the phone's are):
+   * null under the default icon.
+   */
+  fun alternateIcon(context: Context): Pair<String, Drawable>? =
+    alternateInUse(context)?.let { it.name to it.info.loadIcon(context.packageManager) }
+
+  private fun alternateInUse(context: Context): Icon? {
+    val entries = entries(context) ?: return null
     val packageManager = context.packageManager
-    return entries.icons.firstOrNull { it.entry.isOn(packageManager) }?.name ?: DEFAULT
+    return entries.icons.firstOrNull { it.entry.isOn(packageManager) }
   }
 
   /**

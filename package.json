@@ -1,6 +1,6 @@
 {
   "name": "@fluxlabs/react-native-nitro-app-icon-changer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Change a React Native app's launcher icon at runtime on iOS and Android, with an Expo config plugin that builds the icons. A Nitro module.",
   "main": "lib/index",
   "module": "lib/index",

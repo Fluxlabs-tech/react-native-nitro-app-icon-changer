@@ -17,8 +17,9 @@ class HybridAppIconChanger : HybridAppIconChangerSpec() {
 
   override fun getIcon(): Promise<String> = promise { AppIcons.current(context) }
 
-  /** The app stays open: [AppIcons.apply] has why. */
-  override fun setIcon(name: String): Promise<Boolean> = promise { AppIcons.set(context, name) }
+  /** The app stays open: [AppIcons.apply] has why. Recents follows: [AppIconTask]. */
+  override fun setIcon(name: String): Promise<Boolean> =
+    promise { AppIcons.set(context, name).also { changed -> if (changed) AppIconTask.refresh() } }
 
   /** PackageManager answers at once, so this runs on the JS thread and settles right away. */
   private fun <T> promise(run: () -> T): Promise<T> =

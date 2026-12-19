@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
-    <!-- After each app update: puts MainActivity back on if no launcher entry is
-         (AppIconRepairReceiver.kt). Only the system sends this action. -->
+    <!-- After each app update: turns the default icon's entry back on if no launcher
+         entry is (AppIconRepairReceiver.kt). Only the system sends this action. -->
     <receiver
       android:name=".AppIconRepairReceiver"
       android:exported="false">
@@ -9,5 +9,10 @@
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
+    <!-- Gives the task the icon in use, for Recents (AppIconTask.kt). Serves nothing. -->
+    <provider
+      android:name=".AppIconStartup"
+      android:authorities="${applicationId}.react-native-nitro-app-icon-changer"
+      android:exported="false" />
   </application>
 </manifest>

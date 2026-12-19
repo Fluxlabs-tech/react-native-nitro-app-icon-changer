@@ -96,7 +96,7 @@ Offer `Default` beside the others, so the user can go back.
 Apps can't turn it off. `setIcon` resolves when the user dismisses it.
 
 **Android** shows nothing: the app stays open, and the launcher redraws the
-icon. (Before 0.3.0 the app closed; see
+icon. Recents shows the new icon too. (Before 0.3.0 the app closed; see
 [How it works on Android](#how-it-works-on-android).)
 
 ## How it works on Android
@@ -136,8 +136,20 @@ which is off while another icon is in use. So code that starts
 `MainActivity::class.java`, or a static shortcut (`res/xml/shortcuts.xml`) that
 names `.MainActivity`, works only under the default icon.
 
-Recents shows the app's own icon (the manifest's `android:icon`) under every
-icon: the task is `.AppActivity`'s, not the launcher entry's.
+Recents draws a task with the icon of the activity it belongs to, and the
+task is `.AppActivity`'s, whose icon is the app's own. So while another icon is
+in use, the package gives the task that icon (`setTaskDescription`) as
+`.AppActivity` starts and after each switch. Under the default icon it leaves
+Android's. It sets this up as the app starts, from a content provider in its
+own manifest (`AppIconStartup`, which serves nothing), so the app needs no code
+for it. Before 0.3.1, Recents showed the app's own icon under every icon.
+
+Android takes this icon only as a picture, and Pixel's Recents draws a picture
+smaller than an app icon, on a disc of the task's primary colour, so the
+package makes that colour the icon's own edge colour. Pixel's Recents also
+keeps the icon it read when the app last came to the front: after a switch
+while the app is open, it shows the new icon once the app is next opened from
+the launcher or another app.
 
 ## Bare React Native
 
