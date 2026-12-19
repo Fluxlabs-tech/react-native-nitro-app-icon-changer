@@ -9,10 +9,5 @@
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
-    <!-- Gives the task the icon in use, for Recents (AppIconTask.kt). Serves nothing. -->
-    <provider
-      android:name=".AppIconStartup"
-      android:authorities="${applicationId}.react-native-nitro-app-icon-changer"
-      android:exported="false" />
   </application>
 </manifest>

@@ -64,7 +64,8 @@ jobs:
     # The plugin renames the app's activity to .AppActivity, adds the launcher
     # activity, and makes each icon, the default's .MainActivity included, an
     # alias of the launcher activity. Each alternate icon is also an alias of
-    # .AppActivity, which Recents draws.
+    # .AppActivity, which Recents draws, and the application names the module's
+    # component factory.
     - name: Check the icon aliases
       working-directory: example
       run: |
@@ -81,6 +82,10 @@ jobs:
             exit 1
           fi
         done
+        if ! grep -q 'android:appComponentFactory="com.margelo.nitro.appiconchanger.AppIconComponentFactory"' $manifest; then
+          echo "::error::The manifest's application doesn't name the module's component factory."
+          exit 1
+        fi
         if ! test -f "$(dirname $(find android/app/src/main/java -name MainActivity.kt))/AppActivity.kt"; then
           echo "::error::The plugin wrote no AppActivity.kt beside MainActivity.kt."
           exit 1

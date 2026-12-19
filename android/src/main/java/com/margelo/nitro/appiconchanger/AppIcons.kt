@@ -28,7 +28,7 @@ internal object AppIcons {
   /** The meta-data on each icon's alias. Its value is the icon's name. */
   private const val ICON_META_DATA = "react-native-nitro-app-icon-changer.icon"
 
-  internal class Entry(val component: ComponentName, val enabledInManifest: Boolean) {
+  private class Entry(val component: ComponentName, val enabledInManifest: Boolean) {
     /** The state that turns it on, or off: the manifest's own where it agrees. */
     val on
       get() = if (enabledInManifest) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -45,11 +45,10 @@ internal object AppIcons {
     fun isOn(packageManager: PackageManager) = isOn(packageManager.getComponentEnabledSetting(component))
   }
 
-  /** An icon, by its name and its launcher entry. */
-  class Icon internal constructor(val name: String, internal val entry: Entry, val info: ActivityInfo)
+  private class Icon(val name: String, val entry: Entry)
 
-  /** [main] is the default icon, [icons] the alternates. */
-  private class Entries(val main: Icon, val icons: List<Icon>)
+  /** [main] is the default icon's entry, [icons] the alternates'. */
+  private class Entries(val main: Entry, val icons: List<Icon>)
 
   /** The manifest doesn't change while the app runs: an update restarts it. */
   @Volatile private var cached: Entries? = null
@@ -60,13 +59,15 @@ internal object AppIcons {
     val packageName = context.packageName
     val aliases =
       packageInfo(context).activities.orEmpty().filter { it.targetActivity != null && it.iconName != null }
-    val icon = { alias: ActivityInfo ->
-      Icon(alias.iconName!!, Entry(ComponentName(packageName, alias.name), alias.enabled), alias)
-    }
+    val entry = { alias: ActivityInfo -> Entry(ComponentName(packageName, alias.name), alias.enabled) }
     val main = aliases.firstOrNull { it.iconName == DEFAULT } ?: return null
-    val icons = aliases.filter { it.iconName != DEFAULT }.map(icon).sortedBy { it.name }
+    val icons =
+      aliases
+        .filter { it.iconName != DEFAULT }
+        .map { Icon(it.iconName!!, entry(it)) }
+        .sortedBy { it.name }
     if (icons.isEmpty()) return null
-    return Entries(icon(main), icons).also { cached = it }
+    return Entries(entry(main), icons).also { cached = it }
   }
 
   private val ActivityInfo.iconName: String?
@@ -79,13 +80,10 @@ internal object AppIcons {
   }
 
   /** The icon in use. */
-  fun current(context: Context): String = inUse(context)?.name ?: DEFAULT
-
-  /** The icon in use, the default one included: null when the build has no alternate icons. */
-  fun inUse(context: Context): Icon? {
-    val entries = entries(context) ?: return null
+  fun current(context: Context): String {
+    val entries = entries(context) ?: return DEFAULT
     val packageManager = context.packageManager
-    return entries.icons.firstOrNull { it.entry.isOn(packageManager) } ?: entries.main
+    return entries.icons.firstOrNull { it.entry.isOn(packageManager) }?.name ?: DEFAULT
   }
 
   /**
@@ -97,12 +95,10 @@ internal object AppIcons {
     val entries = entries(context) ?: return false
     val states =
       if (name == DEFAULT) {
-        val main = entries.main.entry
-        listOf(main to main.on) + entries.icons.map { it.entry to it.entry.off }
+        listOf(entries.main to entries.main.on) + entries.icons.map { it.entry to it.entry.off }
       } else {
         val icon = entries.icons.firstOrNull { it.name == name } ?: return false
-        val main = entries.main.entry
-        listOf(icon.entry to icon.entry.on, main to main.off) +
+        listOf(icon.entry to icon.entry.on, entries.main to entries.main.off) +
           entries.icons.filter { it !== icon }.map { it.entry to it.entry.off }
       }
     val packageManager = context.packageManager
@@ -121,9 +117,19 @@ internal object AppIcons {
     val launcher =
       Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
     if (queryActivities(packageManager, launcher, 0).isNotEmpty()) return false
-    val main = entries(context)?.main?.entry ?: return false
+    val main = entries(context)?.main ?: return false
     apply(packageManager, listOf(main to main.on))
     return true
+  }
+
+  /**
+   * The launcher entry that is on, with its meta-data: null when none is. Its `activity`
+   * meta-data names what [AppIconLauncherActivity] opens through it.
+   */
+  fun launcherEntry(context: Context): ActivityInfo? {
+    val launcher =
+      Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+    return queryActivities(context.packageManager, launcher, PackageManager.GET_META_DATA).firstOrNull()?.activityInfo
   }
 
   /**

@@ -22,17 +22,32 @@ import android.util.Log
  * Under an alternate icon it opens the app activity by the name that carries that icon
  * (`.AppActivity<Name>`, an alias nothing turns off). Recents draws a task with the icon of the
  * component the task was opened as, so it draws the icon in use, as it draws any app's.
+ * [AppIconRelaunch] sends the app's other ways in through here too.
  */
 class AppIconLauncherActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // The app activity gets the launch intent. Nothing here keeps it, so the app's SDKs, which
+    // watch every activity that is created, act on it once: there.
+    val launch = intent
+    intent = Intent()
     super.onCreate(savedInstanceState)
     val target = named(this, componentName) ?: appActivity(this)
     if (target == null) {
       Log.e(TAG, "The manifest names no app activity for $META_DATA; run prebuild again")
     } else {
-      val next = Intent(intent).setComponent(ComponentName(packageName, target))
+      val next = Intent(launch).setComponent(ComponentName(packageName, target))
       // Into this task: the app activity takes it over.
       next.flags = next.flags and TASK_FLAGS.inv()
+      try {
+        if (next.getBooleanExtra(AppIconRelaunch.STILL, false)) {
+          next.removeExtra(AppIconRelaunch.STILL)
+          next.flags = next.flags and Intent.FLAG_ACTIVITY_NO_ANIMATION.inv()
+        }
+        next.putExtra(AppIconRelaunch.OPENED, AppIconRelaunch.stamp)
+      } catch (error: RuntimeException) {
+        // Extras this app can't read. Unmarked, the app activity is checked like any other.
+        Log.w(TAG, "Couldn't mark the launch intent", error)
+      }
       startActivity(next)
     }
     finish()
@@ -51,7 +66,7 @@ class AppIconLauncherActivity : Activity() {
      * The full class name of the activity to open. On an icon's entry: the app activity's name
      * under that icon. On this activity: the app activity's own.
      */
-    private const val META_DATA = "react-native-nitro-app-icon-changer.activity"
+    const val META_DATA = "react-native-nitro-app-icon-changer.activity"
 
     /**
      * The app activity's class, from this activity's own meta-data. Null when the manifest has
